@@ -1,0 +1,617 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>МЕРИДИАН — Тактическая гекс-стратегия</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', system-ui, sans-serif; user-select: none; }
+  body { background: #1a1c24; color: #fff; display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
+  .bar { background: #242832; padding: 8px 12px; display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 10px; border-bottom: 1px solid #323846; }
+  .bottom-bar { border-top: 1px solid #323846; border-bottom: none; flex-direction: column; gap: 6px; padding: 8px; }
+  .row { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 8px; }
+  .stat { font-weight: 700; font-size: 14px; padding: 2px 6px; }
+  .ap { color: #90ee90; }
+  .coins { color: #ffd700; }
+  select, button { background: #323744; color: #fff; border: 1px solid #454c5e; border-radius: 5px; padding: 6px 10px; font-size: 13px; cursor: pointer; transition: 0.15s; }
+  button:hover:not(:disabled) { filter: brightness(1.15); }
+  button:disabled { opacity: 0.45; cursor: not-allowed; }
+  .btn-roll { background: #3b6e9c; font-weight: 700; padding: 8px 14px; font-size: 14px; }
+  .btn-buy { color: #ffd700; font-weight: 700; padding: 8px 12px; }
+  .btn-end { background: #b84a4a; font-weight: 700; padding: 8px 14px; font-size: 14px; }
+  .btn-drop { background: #375848; }
+  .btn-free { background: #414152; color: #ffd700; }
+  .btn-rules { background: #345560; }
+  label.chk { display: flex; align-items: center; gap: 5px; font-size: 13px; font-weight: 600; cursor: pointer; }
+  #canvas-wrap { flex: 1; position: relative; display: flex; justify-content: center; align-items: center; overflow: hidden; }
+  canvas { display: block; }
+  #hint-bar { background: #14161c; color: #fafad2; text-align: center; font-size: 13px; padding: 6px 10px; min-height: 28px; }
+  .modal-bg { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.75); justify-content: center; align-items: center; z-index: 100; padding: 16px; }
+  .modal { background: #242832; border: 1px solid #4a5266; border-radius: 10px; max-width: 600px; width: 100%; padding: 20px; line-height: 1.5; font-size: 14px; }
+  .modal h2 { color: #ffd700; margin-bottom: 10px; }
+  .modal ul { margin-left: 18px; margin-bottom: 12px; }
+  .modal-close { background: #3b6e9c; font-weight: 700; width: 100%; padding: 10px; margin-top: 8px; }
+</style>
+</head>
+<body>
+
+<div class="bar">
+  <span id="lbl-status" class="stat">Ход: БЕЛЫЕ (СЗ ↔ ЮВ)</span>
+  <span id="lbl-ap" class="stat ap">ОД: бросьте кубик!</span>
+  <span id="lbl-coins" class="stat coins">Монеты — Б: 3 | Ч: 3</span>
+  <select id="cmb-mode">
+    <option value="vsBot">Против Бота (Чёрные)</option>
+    <option value="twoPlayers">Два игрока за одним ПК</option>
+    <option value="botVsBot">Бот против Бота (Наблюдение)</option>
+  </select>
+  <select id="cmb-template">
+    <option value="standard">Линия + Фланги</option>
+    <option value="wedge">Клин в центр</option>
+  </select>
+  <label class="chk" style="color:#b0c4de"><input type="checkbox" id="chk-fog"> 🌫 Туман</label>
+  <label class="chk" style="color:#98fb98"><input type="checkbox" id="chk-sound" checked> 🔊 Звук</label>
+  <button id="btn-restart">Рестарт</button>
+  <button class="btn-rules" id="btn-rules">📖 Правила</button>
+</div>
+
+<div id="canvas-wrap">
+  <canvas id="board"></canvas>
+</div>
+
+<div class="bar bottom-bar">
+  <div class="row">
+    <button id="btn-roll" class="btn-roll">🎲 Бросить кубик (d4)</button>
+    <button id="btn-buy" class="btn-buy">+1 ОД (2 монеты)</button>
+    <label class="chk" style="color:#f0e68c"><input type="checkbox" id="chk-retinue"> Свита Легата (+1 ОД)</label>
+    <button id="btn-end" class="btn-end">Завершить ход (Торговля)</button>
+  </div>
+  <div class="row">
+    <span id="lbl-res" style="font-size:13px;font-weight:700;color:#ccc">Резерв (0):</span>
+    <select id="cmb-reserve" style="min-width:165px"></select>
+    <button id="btn-drop" class="btn-drop">Высадить на край (1 ОД)</button>
+    <button id="btn-free" class="btn-free">Десант в любую точку (3 мон.)</button>
+  </div>
+</div>
+
+<div id="hint-bar">Наведите курсор или коснитесь любой клетки поля для подсказки...</div>
+
+<div class="modal-bg" id="rules-modal">
+  <div class="modal">
+    <h2>🧭 Правила игры «МЕРИДИАН»</h2>
+    <p><b>Цель:</b> построить непрерывную цепь из своих фишек между противоположными краями поля:</p>
+    <ul>
+      <li><b>Белые:</b> Северо-Запад ↔ Юго-Восток.</li>
+      <li><b>Чёрные:</b> Запад ↔ Восток.</li>
+      <li><b>Северо-Восток и Юго-Запад (бирюзовые):</b> нейтральные торговые фронтиры (+1 монета за первый вход за ход, иммунитет к захвату, но победную цепь через них вести нельзя).</li>
+    </ul>
+    <p><b>Фигуры и механики:</b></p>
+    <ul>
+      <li><b>Стражник (С):</b> шаг на 1 соседний гекс (1 ОД).</li>
+      <li><b>Гонец (Г):</b> шаг на 1 гекс (1 ОД) или прыжок через 1 клетку по прямой (2 ОД); в Тумане видит на 2 гекса вперёд.</li>
+      <li><b>Легат (Л):</b> шаг на 1–2 гекса по прямой оси; образует <b>«Мост Легата»</b> через 1 пустой гекс; берёт врагов на узлах без налога (+1 монета); высаживается из Резерва на любой свободный узел; может подтянуть соседнего союзника (<b>«Свита»</b> за +1 ОД).</li>
+      <li><b>Якорь (⚓):</b> фишка, дошедшая до края соперника, становится неуязвимой.</li>
+    </ul>
+    <button class="modal-close" id="btn-close-rules">Понятно, в бой!</button>
+  </div>
+</div>
+
+<script>
+const RADIUS = 4;
+const DIRS = [[1,0],[1,-1],[0,-1],[-1,0],[-1,1],[0,1]];
+let board = [], hexSize = 28, cx = 400, cy = 300;
+let currentPlayer = 'White', mode = 'vsBot', template = 'standard';
+let matchId = 0, matchStarted = false, botThinking = false, gameOver = false;
+let ap = 0, diceRolled = false, frontierClaimed = false;
+let coins = { White: 3, Black: 3 };
+let reserve = { White: [], Black: [] };
+let selectedCell = null, hoveredCell = null, selectedResPiece = null, freeDrop = false;
+let selectingRetinue = false, retinueDest = null, validMoves = new Map();
+let winEdges = [], winNodes = new Set(), threatEdges = [], blink = true;
+let popupVal = 0, popupAlpha = 0;
+
+// Web Audio API синтезатор звука
+let audioCtx = null;
+function playSound(type) {
+  if (!document.getElementById('chk-sound').checked) return;
+  try {
+    if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+    const seq = {
+      dice: [[260,0.05],[330,0.05],[290,0.05],[460,0.1]],
+      step: [[220,0.08]],
+      capture: [[340,0.07],[170,0.14]],
+      coin: [[1174,0.07],[1568,0.16]],
+      anchor: [[146,0.12],[110,0.22]],
+      win: [[523,0.11],[659,0.11],[784,0.11],[1046,0.35]]
+    }[type] || [];
+    let t = audioCtx.currentTime;
+    seq.forEach(([freq, dur]) => {
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, t);
+      gain.gain.setValueAtTime(0.18, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + dur);
+      osc.connect(gain); gain.connect(audioCtx.destination);
+      osc.start(t); osc.stop(t + dur);
+      t += dur * 0.9;
+    });
+  } catch(e) {}
+}
+
+const canvas = document.getElementById('board');
+const ctx = canvas.getContext('2d');
+
+function getCell(q, r) { return board.find(c => c.q === q && c.r === r); }
+function getNeighbors(c) { return DIRS.map(d => getCell(c.q + d[0], c.r + d[1])).filter(Boolean); }
+function isWhiteEdge(c) { return c.r === -RADIUS || c.r === RADIUS; }
+function isBlackEdge(c) { return c.q === -RADIUS || c.q === RADIUS; }
+function isPureFrontier(c) { return Math.abs(c.q + c.r) === RADIUS && !isWhiteEdge(c) && !isBlackEdge(c); }
+function isStartEdge(c, p) { return (p === 'White' && c.r === -RADIUS) || (p === 'Black' && c.q === -RADIUS); }
+function isTargetEdge(c, p) { return (p === 'White' && c.r === RADIUS) || (p === 'Black' && c.q === RADIUS); }
+function isBotTurn() { return mode === 'botVsBot' || (mode === 'vsBot' && currentPlayer === 'Black'); }
+
+function initBoard() {
+  matchId++; matchStarted = false; botThinking = false; gameOver = false;
+  board = []; reserve = { White: [], Black: [] }; coins = { White: 3, Black: 3 };
+  winEdges = []; winNodes.clear(); threatEdges = []; currentPlayer = 'White'; popupAlpha = 0;
+
+  for (let q = -RADIUS; q <= RADIUS; q++) {
+    let r1 = Math.max(-RADIUS, -q - RADIUS), r2 = Math.min(RADIUS, -q + RADIUS);
+    for (let r = r1; r <= r2; r++) board.push({ q, r, trade: false, bazaar: false, occ: null, x: 0, y: 0 });
+  }
+  const center = getCell(0, 0);
+  if (center) { center.trade = true; center.bazaar = true; }
+  [[2,-2],[-2,2],[1,2],[-1,-2]].forEach(([q,r]) => { const c = getCell(q,r); if (c) c.trade = true; });
+
+  const put = (q, r, type, owner) => { const c = getCell(q, r); if (c) c.occ = { type, owner, anchor: false }; };
+  if (template === 'standard') {
+    put(0,-4,'Guard','White'); put(1,-4,'Messenger','White'); put(2,-4,'Guard','White'); put(3,-4,'Messenger','White'); put(4,-4,'Guard','White'); put(2,-3,'Legate','White');
+    put(-4,0,'Guard','Black'); put(-4,1,'Messenger','Black'); put(-4,2,'Guard','Black'); put(-4,3,'Messenger','Black'); put(-4,4,'Guard','Black'); put(-3,2,'Legate','Black');
+  } else {
+    put(1,-4,'Guard','White'); put(2,-4,'Guard','White'); put(3,-4,'Guard','White'); put(1,-3,'Messenger','White'); put(3,-3,'Messenger','White'); put(2,-3,'Legate','White');
+    put(-4,1,'Guard','Black'); put(-4,2,'Guard','Black'); put(-4,3,'Guard','Black'); put(-3,1,'Messenger','Black'); put(-3,3,'Messenger','Black'); put(-3,2,'Legate','Black');
+  }
+  resize(); recalcVisuals();
+}
+
+function resize() {
+  const wrap = document.getElementById('canvas-wrap');
+  canvas.width = wrap.clientWidth; canvas.height = wrap.clientHeight;
+  cx = canvas.width / 2; cy = canvas.height / 2;
+  hexSize = Math.max(18, Math.min(canvas.width * 0.85, canvas.height * 0.92) / 16.5);
+  board.forEach(c => {
+    c.x = cx + hexSize * 1.5 * c.q;
+    c.y = cy + hexSize * (Math.sqrt(3)/2 * c.q + Math.sqrt(3) * c.r);
+  });
+  draw();
+}
+window.addEventListener('resize', resize);
+
+function getVisibleFor(viewer) {
+  if (!document.getElementById('chk-fog').checked || gameOver) return new Set(board);
+  const vis = new Set();
+  board.forEach(c => {
+    if (isStartEdge(c, viewer)) vis.add(c);
+    if (c.occ && c.occ.owner === viewer) {
+      vis.add(c); getNeighbors(c).forEach(n => vis.add(n));
+      if (c.occ.type === 'Messenger') DIRS.forEach(d => { const f = getCell(c.q+d[0]*2, c.r+d[1]*2); if (f) vis.add(f); });
+    }
+  });
+  return vis;
+}
+
+function getScreenVisible() {
+  if (!document.getElementById('chk-fog').checked || gameOver || mode === 'botVsBot') return new Set(board);
+  return getVisibleFor(mode === 'vsBot' ? 'White' : currentPlayer);
+}
+
+function getChainNeighbors(cell, p) {
+  if (isPureFrontier(cell)) return [];
+  const res = getNeighbors(cell).filter(n => !isPureFrontier(n) && n.occ && n.occ.owner === p);
+  DIRS.forEach(d => {
+    const mid = getCell(cell.q+d[0], cell.r+d[1]), far = getCell(cell.q+d[0]*2, cell.r+d[1]*2);
+    if (mid && far && !mid.occ && !isPureFrontier(far) && far.occ && far.occ.owner === p)
+      if (cell.occ?.type === 'Legate' || far.occ?.type === 'Legate') res.push(far);
+  });
+  return res;
+}
+
+function getHomeCluster(p) {
+  const vis = new Set(), q = [];
+  board.filter(c => isStartEdge(c, p) && c.occ?.owner === p).forEach(c => { vis.add(c); q.push(c); });
+  while (q.length) {
+    const curr = q.shift();
+    getChainNeighbors(curr, p).forEach(n => { if (!vis.has(n)) { vis.add(n); q.push(n); } });
+  }
+  return vis;
+}
+
+function findWinPath(p) {
+  const parent = new Map(), q = [];
+  board.filter(c => isStartEdge(c, p) && c.occ?.owner === p).forEach(c => { parent.set(c, null); q.push(c); });
+  let target = null;
+  while (q.length) {
+    const curr = q.shift();
+    if (isTargetEdge(curr, p)) { target = curr; break; }
+    getChainNeighbors(curr, p).forEach(n => { if (!parent.has(n)) { parent.set(n, curr); q.push(n); } });
+  }
+  if (!target) return null;
+  const edges = [], nodes = new Set();
+  for (let curr = target; curr; curr = parent.get(curr)) {
+    nodes.add(curr);
+    if (parent.get(curr)) edges.push([parent.get(curr), curr]);
+  }
+  return { edges, nodes };
+}
+
+function recalcVisuals() {
+  threatEdges = [];
+  const cl = getHomeCluster(currentPlayer);
+  const near = [...cl].some(c => getNeighbors(c).some(n => !isPureFrontier(n) && !n.occ &&
+    (isTargetEdge(n, currentPlayer) || getNeighbors(n).some(nn => !isPureFrontier(nn) && nn.occ?.owner === currentPlayer && isTargetEdge(nn, currentPlayer)))));
+  if (near) cl.forEach(c => getChainNeighbors(c, currentPlayer).forEach(n => { if (cl.has(n)) threatEdges.push([c, n]); }));
+}
+
+function canEnter(target, cost, piece, p) {
+  if (ap < cost) return false;
+  if (!target.occ) return true;
+  if (target.occ.owner === p || target.occ.anchor || isPureFrontier(target)) return false;
+  if (target.trade && piece.type !== 'Legate' && coins[p] < 1) return false;
+  return true;
+}
+
+function getMovesFor(origin, p) {
+  const moves = new Map(), piece = origin.occ;
+  if (!piece || ap < 1) return moves;
+  const ret = !isBotTurn() && document.getElementById('chk-retinue').checked;
+  DIRS.forEach(d => {
+    const s1 = getCell(origin.q+d[0], origin.r+d[1]);
+    if (s1 && canEnter(s1, 1, piece, p) && !(piece.type === 'Legate' && ret && ap < 2)) moves.set(s1, 1);
+    if (piece.type === 'Messenger' && ap >= 2) {
+      const blocked = s1?.occ && s1.occ.owner !== p && s1.occ.anchor;
+      const s2 = getCell(origin.q+d[0]*2, origin.r+d[1]*2);
+      if (!blocked && s2 && canEnter(s2, 2, piece, p)) moves.set(s2, 2);
+    }
+    if (piece.type === 'Legate' && ap >= 2 && !ret && s1 && !s1.occ) {
+      const s2 = getCell(origin.q+d[0]*2, origin.r+d[1]*2);
+      if (s2 && canEnter(s2, 2, piece, p)) moves.set(s2, 2);
+    }
+  });
+  return moves;
+}
+
+function executeMove(target, silent = false) {
+  const cost = validMoves.get(target);
+  let active = null, oldOrigin = selectedCell, snd = 'step';
+  if (selectedResPiece) {
+    const res = reserve[currentPlayer];
+    res.splice(res.indexOf(selectedResPiece), 1);
+    selectedResPiece.anchor = false; target.occ = selectedResPiece; active = selectedResPiece;
+    if (freeDrop) coins[currentPlayer] -= 3; else ap -= cost;
+  } else if (selectedCell) {
+    active = selectedCell.occ;
+    if (target.occ && target.occ.owner !== currentPlayer) {
+      snd = 'capture';
+      if (target.trade) {
+        if (active.type === 'Legate') { coins[currentPlayer]++; snd = 'coin'; }
+        else { coins[currentPlayer]--; coins[currentPlayer === 'White' ? 'Black' : 'White']++; }
+      }
+      const cap = target.occ; cap.owner = currentPlayer; cap.anchor = false;
+      reserve[currentPlayer].push(cap);
+    }
+    selectedCell.occ = null; target.occ = active; ap -= cost;
+  }
+  if (isPureFrontier(target) && !frontierClaimed) { frontierClaimed = true; coins[currentPlayer]++; snd = 'coin'; }
+  if (active && isTargetEdge(target, currentPlayer)) { if (!active.anchor) snd = 'anchor'; active.anchor = true; }
+  playSound(snd);
+
+  if (!silent && active?.type === 'Legate' && oldOrigin && cost === 1 && document.getElementById('chk-retinue').checked && ap >= 1) {
+    const allies = getNeighbors(oldOrigin).filter(n => n.occ?.owner === currentPlayer && n !== target);
+    if (allies.length) {
+      clearSel(); selectingRetinue = true; retinueDest = oldOrigin;
+      allies.forEach(a => validMoves.set(a, 1)); updateUI(); return;
+    }
+  }
+  clearSel();
+  if (!silent) finishAction();
+}
+
+function finishAction() {
+  recalcVisuals(); updateUI();
+  const win = findWinPath(currentPlayer);
+  if (win) {
+    winEdges = win.edges; winNodes = win.nodes; gameOver = true; playSound('win'); draw();
+    setTimeout(() => alert(`Победа в «Меридиане»! ${currentPlayer === 'White' ? 'БЕЛЫЕ' : 'ЧЁРНЫЕ'} замкнули цепь!`), 100);
+  }
+}
+
+function clearSel() { selectedCell = null; selectedResPiece = null; freeDrop = false; validMoves.clear(); draw(); }
+
+function startTurn() {
+  diceRolled = false; ap = 0; frontierClaimed = false; selectingRetinue = false; retinueDest = null;
+  document.getElementById('chk-retinue').checked = false;
+  clearSel(); recalcVisuals(); updateUI();
+  if (isBotTurn() && !gameOver) runBotTurn(matchId);
+}
+
+function endTurn() {
+  const inc = board.filter(c => c.trade && c.occ?.owner === currentPlayer).reduce((s, c) => s + (c.bazaar ? 2 : 1), 0);
+  if (inc > 0) playSound('coin');
+  coins[currentPlayer] += inc;
+  currentPlayer = currentPlayer === 'White' ? 'Black' : 'White';
+  startTurn();
+}
+
+// ИИ Дейкстры
+function getGap(p) {
+  const dist = new Map(), vis = new Set(), enemy = p === 'White' ? 'Black' : 'White';
+  board.forEach(c => {
+    if (isPureFrontier(c)) return;
+    let cost = !c.occ ? 1 : (c.occ.owner === p ? 0 : (c.occ.anchor ? 999 : 2));
+    dist.set(c, (isStartEdge(c, p) && cost < 999) ? cost : 999);
+  });
+  while (true) {
+    let u = null, best = 999;
+    dist.forEach((d, c) => { if (!vis.has(c) && d < best) { best = d; u = c; } });
+    if (!u) break;
+    if (isTargetEdge(u, p)) return best;
+    vis.add(u);
+    getNeighbors(u).forEach(n => {
+      if (isPureFrontier(n) || vis.has(n)) return;
+      let sc = !n.occ ? 1 : (n.occ.owner === p ? 0 : (n.occ.anchor ? 999 : 2));
+      if (best + sc < dist.get(n)) dist.set(n, best + sc);
+    });
+    DIRS.forEach(d => {
+      const mid = getCell(u.q+d[0], u.r+d[1]), far = getCell(u.q+d[0]*2, u.r+d[1]*2);
+      if (mid && far && !mid.occ && !isPureFrontier(far) && !vis.has(far)) {
+        const uL = u.occ?.owner === p && u.occ.type === 'Legate', fL = far.occ?.owner === p && far.occ.type === 'Legate';
+        if ((uL && far.occ?.owner === p) || fL) if (best < dist.get(far)) dist.set(far, best);
+      }
+    });
+  }
+  return 99;
+}
+
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+async function runBotTurn(sid) {
+  if (botThinking || sid !== matchId) return;
+  botThinking = true; const bot = currentPlayer; updateUI();
+  await sleep(380);
+  if (sid !== matchId || gameOver || !isBotTurn()) { botThinking = false; updateUI(); return; }
+  if (!diceRolled) { matchStarted = true; ap = Math.floor(Math.random()*4)+1; diceRolled = true; triggerPopup(ap); updateUI(); await sleep(600); }
+  if (coins[bot] >= 2 && (coins[bot] >= 4 || getGap(bot) <= 2) && ap <= 3) { coins[bot] -= 2; ap++; playSound('coin'); updateUI(); await sleep(280); }
+
+  const visited = new Set();
+  for (let step = 0; step < 12 && (ap > 0 || coins[bot] >= 3) && !gameOver; step++) {
+    if (sid !== matchId || !isBotTurn()) { botThinking = false; updateUI(); return; }
+    if (!doBestBotMove(bot, visited)) break;
+    recalcVisuals(); updateUI();
+    const win = findWinPath(bot);
+    if (win) {
+      winEdges = win.edges; winNodes = win.nodes; gameOver = true; botThinking = false; playSound('win'); draw();
+      setTimeout(() => alert(`Победа ${bot === 'White' ? 'БЕЛЫХ (Бот)' : 'ЧЁРНЫХ (Бот)'}!`), 100);
+      return;
+    }
+    await sleep(420);
+  }
+  botThinking = false;
+  if (sid === matchId && !gameOver) endTurn();
+}
+
+function doBestBotMove(bot, visited) {
+  let bestScore = 5, bestAct = null;
+  const enemy = bot === 'White' ? 'Black' : 'White', cl = getHomeCluster(bot), res = reserve[bot], vis = getVisibleFor(bot);
+  const gap0 = getGap(bot), eGap0 = getGap(enemy), fog = document.getElementById('chk-fog').checked;
+
+  if (ap >= 1) {
+    board.filter(c => c.occ?.owner === bot).forEach(orig => {
+      const moves = getMovesFor(orig, bot);
+      moves.forEach((cost, tgt) => {
+        if (visited.has(tgt)) return;
+        const saved = tgt.occ, mov = orig.occ, hadA = mov.anchor;
+        orig.occ = null; tgt.occ = mov; if (isTargetEdge(tgt, bot)) mov.anchor = true;
+        const win = !!findWinPath(bot), gap1 = getGap(bot), eGap1 = getGap(enemy);
+        mov.anchor = hadA; tgt.occ = saved; orig.occ = mov;
+
+        let sc = (win ? 50000 : 0) + (gap0 - gap1) * 90;
+        if (!fog || vis.has(tgt)) sc += (eGap1 - eGap0) * 45;
+        const prog = bot === 'White' ? (tgt.r - orig.r) : (tgt.q - orig.q);
+        sc += !isTargetEdge(orig, bot) ? prog * 12 : -25;
+        if (vis.has(tgt) && tgt.occ?.owner === enemy) sc += tgt.occ.type === 'Legate' ? 120 : 85;
+        if (fog && !vis.has(tgt)) sc += mov.type === 'Messenger' ? 28 : 16;
+        if (tgt.bazaar) sc += (coins[bot] < 5 ? 35 : 10); else if (tgt.trade) sc += (coins[bot] < 5 ? 20 : 5);
+        if (!cl.has(orig) && getNeighbors(tgt).some(n => cl.has(n))) sc += 40;
+        sc += Math.random() * 6;
+        if (sc > bestScore) { bestScore = sc; bestAct = () => { visited.add(orig); selectedCell = orig; validMoves = moves; executeMove(tgt, true); }; }
+      });
+    });
+  }
+  if (res.length) {
+    const piece = [...res].sort((a,b) => (b.type==='Legate'?3:b.type==='Messenger'?2:1) - (a.type==='Legate'?3:a.type==='Messenger'?2:1))[0];
+    board.filter(c => !c.occ && !isPureFrontier(c)).forEach(cell => {
+      const norm = ap >= 1 && (isStartEdge(cell, bot) || getNeighbors(cell).some(n => cl.has(n)) || (piece.type==='Legate' && cell.trade));
+      const free = coins[bot] >= 3;
+      if (!norm && !free) return;
+      cell.occ = piece;
+      const win = !!findWinPath(bot), gap1 = getGap(bot), eGap1 = getGap(enemy);
+      cell.occ = null;
+      let sc = (win ? 50000 : 0) + (gap0 - gap1) * 95 + (eGap1 - eGap0) * 40 + (norm ? (cell.bazaar ? 45 : 25) : (coins[bot] >= 6 ? -10 : -35)) + Math.random()*5;
+      if (sc > bestScore) { bestScore = sc; bestAct = () => { selectedResPiece = piece; freeDrop = !norm; validMoves.set(cell, norm ? 1 : 0); executeMove(cell, true); }; }
+    });
+  }
+  if (bestAct) { bestAct(); return true; }
+  return false;
+}
+
+function triggerPopup(val) {
+  popupVal = val; popupAlpha = 1; playSound('dice');
+  const step = () => { popupAlpha -= 0.04; if (popupAlpha > 0) { draw(); requestAnimationFrame(step); } else { popupAlpha = 0; draw(); } };
+  requestAnimationFrame(step);
+}
+
+function updateUI() {
+  const st = document.getElementById('lbl-status');
+  st.textContent = botThinking ? `Ход: ${currentPlayer==='White'?'БЕЛЫЕ':'ЧЁРНЫЕ'} (Бот)` : (selectingRetinue ? 'СВИТА: выберите союзника' : (currentPlayer==='White' ? 'Ход: БЕЛЫЕ (СЗ ↔ ЮВ)' : 'Ход: ЧЁРНЫЕ (З ↔ В)'));
+  st.style.color = botThinking ? '#ffa500' : (selectingRetinue ? '#f0e68c' : '#fff');
+  document.getElementById('lbl-ap').textContent = diceRolled ? `ОД: ${ap}` : 'ОД: бросьте кубик!';
+  document.getElementById('lbl-coins').textContent = `Монеты — Б: ${coins.White} | Ч: ${coins.Black}`;
+  document.getElementById('chk-fog').disabled = matchStarted;
+
+  const res = reserve[currentPlayer];
+  document.getElementById('lbl-res').textContent = `Резерв (${res.length}):`;
+  const cmb = document.getElementById('cmb-reserve'); cmb.innerHTML = '';
+  res.forEach((p, i) => {
+    const opt = document.createElement('option'); opt.value = i;
+    opt.textContent = p.type === 'Guard' ? 'Стражник' : (p.type === 'Messenger' ? 'Гонец' : 'Легат (на любой узел)');
+    cmb.appendChild(opt);
+  });
+
+  const canAct = !gameOver && !botThinking && !isBotTurn();
+  document.getElementById('btn-roll').disabled = !(canAct && !diceRolled);
+  document.getElementById('btn-buy').disabled = !(canAct && diceRolled && !selectingRetinue && coins[currentPlayer] >= 2);
+  document.getElementById('btn-end').disabled = !(canAct && !selectingRetinue);
+  document.getElementById('btn-drop').disabled = !(canAct && diceRolled && !selectingRetinue && res.length > 0 && ap >= 1);
+  document.getElementById('btn-free').disabled = !(canAct && diceRolled && !selectingRetinue && res.length > 0 && coins[currentPlayer] >= 3);
+  draw();
+}
+
+function draw() {
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  const vis = getScreenVisible(), off = hexSize * 8.1;
+  ctx.font = 'bold 12px Segoe UI';
+  ctx.fillStyle = '#f5f5f5'; ctx.fillText('СЕВЕРО-ЗАПАД (Белые)', cx - off*0.95, cy - off*0.88);
+  ctx.fillText('ЮГО-ВОСТОК (Белые)', cx + off*0.25, cy + off*0.90);
+  ctx.fillStyle = '#9aa5b4'; ctx.fillText('ЗАПАД (Чёрные)', cx - off*1.15, cy);
+  ctx.fillText('ВОСТОК (Чёрные)', cx + off*0.82, cy);
+  ctx.fillStyle = '#66cdaa'; ctx.fillText('СВ (Фронтир)', cx + off*0.42, cy - off*0.88);
+  ctx.fillText('ЮЗ (Фронтир)', cx - off*0.95, cy + off*0.88);
+
+  board.forEach(c => {
+    const isVis = vis.has(c);
+    let r = 50, g = 55, b = 68;
+    if (isWhiteEdge(c)) { r=78; g=86; b=104; }
+    if (isBlackEdge(c)) { r=34; g=37; b=46; }
+    if (isWhiteEdge(c) && isBlackEdge(c)) { r=58; g=63; b=76; }
+    if (isPureFrontier(c)) { r=42; g=74; b=72; }
+    if (c.trade) { r = c.bazaar ? 165 : 115; g = c.bazaar ? 125 : 90; b = c.bazaar ? 30 : 32; }
+    if (!isVis) { r>>=1; g>>=1; b>>=1; }
+
+    let fill = `rgb(${r},${g},${b})`;
+    if (c === selectedCell) fill = '#3cb371';
+    else if (validMoves.has(c)) fill = selectingRetinue ? '#daa520' : '#41915f';
+
+    ctx.beginPath();
+    for (let i = 0; i < 6; i++) {
+      const a = Math.PI / 180 * (60 * i), px = c.x + (hexSize - 1.5) * Math.cos(a), py = c.y + (hexSize - 1.5) * Math.sin(a);
+      i === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.fillStyle = fill; ctx.fill();
+    ctx.strokeStyle = c === hoveredCell ? '#fff' : (c.bazaar ? '#ffa500' : (c.trade ? '#ffd700' : (isPureFrontier(c) ? '#66cdaa' : (isVis ? '#555a69' : '#373c46'))));
+    ctx.lineWidth = (c === hoveredCell || c.trade) ? 2.2 : 1;
+    ctx.stroke();
+  });
+
+  if (threatEdges.length && !gameOver) {
+    ctx.save(); ctx.setLineDash([6, 4]); ctx.strokeStyle = '#ffff00'; ctx.lineWidth = 3;
+    threatEdges.forEach(([a, b]) => { ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke(); });
+    ctx.restore();
+  }
+  if (winEdges.length && blink) {
+    ctx.strokeStyle = '#ffd700'; ctx.lineWidth = 5.5;
+    winEdges.forEach(([a, b]) => { ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke(); });
+  }
+
+  board.filter(c => c.occ && vis.has(c)).forEach(c => {
+    const rad = hexSize * 0.56, isW = c.occ.owner === 'White';
+    ctx.beginPath(); ctx.arc(c.x, c.y, rad, 0, Math.PI * 2);
+    ctx.fillStyle = isW ? '#f5f5f5' : '#14161a'; ctx.fill();
+    ctx.strokeStyle = (winNodes.has(c) && blink) || c.occ.anchor ? '#ffd700' : (isW ? '#696969' : '#c0c0c0');
+    ctx.lineWidth = c.occ.anchor || winNodes.has(c) ? 3.5 : 1.8; ctx.stroke();
+
+    const lbl = (c.occ.type === 'Guard' ? 'С' : (c.occ.type === 'Messenger' ? 'Г' : 'Л')) + (c.occ.anchor ? '⚓' : '');
+    ctx.fillStyle = isW ? '#000' : '#fff';
+    ctx.font = `bold ${Math.max(11, Math.round(hexSize * 0.45))}px Segoe UI`;
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(lbl, c.x, c.y + 1);
+  });
+
+  if (popupAlpha > 0) {
+    ctx.save();
+    ctx.font = `bold ${Math.max(80, Math.min(cx, cy) * 0.55)}px Segoe UI`;
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillStyle = `rgba(10,12,16,${popupAlpha})`; ctx.fillText(popupVal, cx + 4, cy + 4);
+    ctx.fillStyle = `rgba(255,220,40,${popupAlpha})`; ctx.fillText(popupVal, cx, cy);
+    ctx.restore();
+  }
+}
+
+setInterval(() => { if (winEdges.length) { blink = !blink; draw(); } }, 450);
+
+// События мыши и тач-экрана
+function getCellAt(clientX, clientY) {
+  const rect = canvas.getBoundingClientRect();
+  const mx = clientX - rect.left, my = clientY - rect.top;
+  return board.find(c => Math.hypot(c.x - mx, c.y - my) < hexSize * 0.85) || null;
+}
+
+canvas.addEventListener('mousemove', e => {
+  const c = getCellAt(e.clientX, e.clientY);
+  if (c !== hoveredCell) { hoveredCell = c; updateHint(); draw(); }
+});
+
+canvas.addEventListener('click', e => {
+  if (!diceRolled || gameOver || botThinking || isBotTurn()) return;
+  const c = getCellAt(e.clientX, e.clientY);
+  if (!c) { if (!selectingRetinue) clearSel(); return; }
+  if (selectingRetinue) {
+    if (validMoves.has(c)) { const f = c.occ; c.occ = null; retinueDest.occ = f; ap--; playSound('step'); }
+    selectingRetinue = false; retinueDest = null; document.getElementById('chk-retinue').checked = false;
+    finishAction(); return;
+  }
+  if (validMoves.has(c)) { executeMove(c); return; }
+  if (c.occ?.owner === currentPlayer) { clearSel(); selectedCell = c; validMoves = getMovesFor(c, currentPlayer); draw(); }
+  else clearSel();
+});
+
+function updateHint() {
+  const hb = document.getElementById('hint-bar');
+  if (!hoveredCell) { hb.textContent = 'Наведите курсор или коснитесь любой клетки поля для подсказки...'; return; }
+  const isVis = getScreenVisible().has(hoveredCell);
+  const zone = hoveredCell.bazaar ? 'Главный базар (+2 мон.)' : (hoveredCell.trade ? 'Торговый узел (+1 мон.)' : (isPureFrontier(hoveredCell) ? 'Нейтральный фронтир (+1 мон.)' : 'Обычный гекс'));
+  const occ = !isVis ? 'скрыто Туманом' : (!hoveredCell.occ ? 'пусто' : `${hoveredCell.occ.owner==='White'?'Белый':'Чёрный'} ${hoveredCell.occ.type==='Guard'?'Страж':(hoveredCell.occ.type==='Messenger'?'Гонец':'Легат')}${hoveredCell.occ.anchor?' [ЯКОРЬ]':''}`);
+  const mv = validMoves.has(hoveredCell) ? (freeDrop ? ' ➔ [КЛИК: Десант 3 мон.]' : ` ➔ [КЛИК: Ход ${validMoves.get(hoveredCell)} ОД]`) : '';
+  hb.textContent = `${zone} | ${occ}${mv}`;
+}
+
+// Кнопки управления
+document.getElementById('btn-roll').onclick = () => { if (!diceRolled && !gameOver && !botThinking && !isBotTurn()) { matchStarted = true; ap = Math.floor(Math.random()*4)+1; diceRolled = true; triggerPopup(ap); updateUI(); } };
+document.getElementById('btn-buy').onclick = () => { if (diceRolled && coins[currentPlayer] >= 2) { coins[currentPlayer] -= 2; ap++; playSound('coin'); updateUI(); } };
+document.getElementById('btn-end').onclick = () => { if (!gameOver && !selectingRetinue && !botThinking && !isBotTurn()) endTurn(); };
+document.getElementById('btn-restart').onclick = () => { template = document.getElementById('cmb-template').value; initBoard(); startTurn(); };
+document.getElementById('cmb-mode').onchange = e => { mode = e.target.value; updateUI(); if (!gameOver && !botThinking && isBotTurn()) runBotTurn(matchId); };
+document.getElementById('chk-fog').onchange = () => { if (!matchStarted) { updateHint(); draw(); } };
+document.getElementById('chk-retinue').onchange = () => { if (selectedCell) { validMoves = getMovesFor(selectedCell, currentPlayer); draw(); } };
+
+function startDrop(free) {
+  const res = reserve[currentPlayer], idx = parseInt(document.getElementById('cmb-reserve').value);
+  if (!diceRolled || gameOver || !res.length || isNaN(idx)) return;
+  selectedCell = null; selectedResPiece = res[idx]; freeDrop = free; validMoves.clear();
+  const cl = getHomeCluster(currentPlayer);
+  board.filter(c => !c.occ).forEach(c => {
+    if (free || isStartEdge(c, currentPlayer) || getNeighbors(c).some(n => cl.has(n)) || isPureFrontier(c) || (selectedResPiece.type==='Legate' && c.trade))
+      validMoves.set(c, free ? 0 : 1);
+  });
+  draw();
+}
+document.getElementById('btn-drop').onclick = () => startDrop(false);
+document.getElementById('btn-free').onclick = () => startDrop(true);
+
+document.getElementById('btn-rules').onclick = () => document.getElementById('rules-modal').style.display = 'flex';
+document.getElementById('btn-close-rules').onclick = () => document.getElementById('rules-modal').style.display = 'none';
+
+initBoard(); startTurn();
+</script>
+</body>
+</html>
